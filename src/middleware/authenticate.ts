@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { AppError } from "../utils/AppError";
+import { tokenRetired } from "../utils/tokenCutoff";
 import {
   checkAccountStanding,
   DEFAULT_REFUSAL,
@@ -44,6 +45,26 @@ export async function authenticate(req: AuthRequest, _res: Response, next: NextF
         standing.httpStatus || DEFAULT_REFUSAL_STATUS
       )
     );
+  }
+
+  // Tokens are signed with a userId and nothing else, so decoded.role is always
+  // undefined. The role comes from the standing cache instead, which is reading
+  // the user row anyway.
+  if (standing.role) req.userRole = standing.role;
+
+  // A password change retires every token issued before it.
+  //
+  // This is what makes a password reset mean something. Without it a stolen
+  // token stayed good for the rest of its 30 days no matter how fast the owner
+  // changed their password, because nothing on the server ever looked at when
+  // that happened. The schema has recorded passwordChangedAt from the start for
+  // exactly this; it is now enforced.
+  //
+  // iat is whole seconds, floored, so a token minted in the same second as the
+  // change could otherwise floor to just before it and be thrown out while
+  // still legitimate. One second of slack covers that and costs nothing.
+  if (tokenRetired(decoded.iat, standing.passwordChangedAt)) {
+    return next(new AppError("Your password changed. Sign in again.", 401));
   }
 
   next();

@@ -32,6 +32,20 @@ export interface AccountStanding {
   status?: string;
   message?: string;
   httpStatus?: number;
+  /**
+   * The account's role, carried here so the per-request cache answers it too.
+   *
+   * Tokens are signed with only a userId, so req.userRole was always undefined
+   * before this. Any route that wanted to know whether the caller is an admin
+   * had to read the user row itself. This row is already being read and cached,
+   * so the role comes free.
+   */
+  role?: string;
+  /**
+   * When this account's password last changed, for the token cutoff in
+   * authenticate. Null on accounts that have never changed one.
+   */
+  passwordChangedAt?: Date | null;
 }
 
 /** What to say and return when a standing has no message of its own. */
@@ -42,6 +56,8 @@ interface Cached {
   status: string;
   reason: string | null;
   suspendedUntil: Date | null;
+  role: string;
+  passwordChangedAt: Date | null;
   at: number;
 }
 
@@ -83,13 +99,21 @@ function messageFor(status: string, reason: string | null, until: Date | null): 
 async function load(userId: string): Promise<Cached | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { status: true, statusReason: true, suspendedUntil: true },
+    select: {
+      status: true,
+      statusReason: true,
+      suspendedUntil: true,
+      role: true,
+      passwordChangedAt: true,
+    },
   });
   if (!user) return null;
   const row: Cached = {
     status: String(user.status ?? "ACTIVE"),
     reason: user.statusReason ?? null,
     suspendedUntil: user.suspendedUntil ?? null,
+    role: String(user.role ?? "PLAYER"),
+    passwordChangedAt: user.passwordChangedAt ?? null,
     at: Date.now(),
   };
   cache.set(userId, row);
@@ -111,7 +135,9 @@ export async function checkAccountStanding(userId: string): Promise<AccountStand
     // not the place to decide — let the route's own lookup return its 404.
     if (!row) return { ok: true };
 
-    if (row.status === "ACTIVE") return { ok: true };
+    if (row.status === "ACTIVE") {
+      return { ok: true, role: row.role, passwordChangedAt: row.passwordChangedAt };
+    }
 
     // A suspension with a date in the past has served its time. Lift it lazily
     // rather than running a job for it, and clear the cache so the next request
@@ -131,7 +157,7 @@ export async function checkAccountStanding(userId: string): Promise<AccountStand
         },
       });
       cache.delete(userId);
-      return { ok: true };
+      return { ok: true, role: row.role, passwordChangedAt: row.passwordChangedAt };
     }
 
     return {

@@ -54,17 +54,38 @@ leaguesRouter.get("/capacity", authenticate, async (_req, res, next) => {
 // Browse all leagues (authenticated users)
 leaguesRouter.get("/", authenticate, async (req: AuthRequest, res, next) => {
   try {
+    // The user's own entries, with score and division for both positions.
+    const myEntries = await prisma.entry.findMany({
+      where: { userId: req.userId },
+      select: { leagueId: true, totalPoints: true, leaguePoints: true, divisionId: true },
+    });
+
+    // What this account is allowed to see.
+    //
+    // This used to be an unfiltered findMany, which handed every signed-in
+    // manager the whole platform: every imported mini-league's name, its entry
+    // count and the display name of whoever imported it. An imported suite is
+    // private to the mini-league it came from, so it is listed only to somebody
+    // who has an entry in it. Clashd's own competitions (importGroupId null)
+    // are the public lobby and stay visible to all.
+    //
+    // Admins still get everything, because the admin panel lists leagues
+    // through this same endpoint.
+    const isAdmin = req.userRole === "ADMIN";
     const leagues = await prisma.league.findMany({
+      where: isAdmin
+        ? undefined
+        : {
+            OR: [
+              { importGroupId: null },
+              { id: { in: myEntries.map(e => e.leagueId) } },
+            ],
+          },
       include: {
         _count: { select: { entries: true } },
         createdBy: { select: { displayName: true } },
       },
       orderBy: { createdAt: "desc" },
-    });
-    // The user's own entries, with score and division for both positions.
-    const myEntries = await prisma.entry.findMany({
-      where: { userId: req.userId },
-      select: { leagueId: true, totalPoints: true, leaguePoints: true, divisionId: true },
     });
     const mine = new Map(myEntries.map(e => [e.leagueId, e.totalPoints]));
 
@@ -108,6 +129,24 @@ leaguesRouter.get("/:id", authenticate, async (req: AuthRequest, res, next) => {
       },
     });
     if (!league) throw new AppError("League not found", 404);
+
+    // Same rule as the list: Clashd's own competitions are the public lobby and
+    // anybody signed in may look at one before joining, but an imported suite is
+    // private to its mini-league. This page carries the full roster - display
+    // name, FPL team name and avatar of every member - so a non-member reading
+    // an imported table is reading somebody's group out of their own league.
+    //
+    // Nobody needs this to join. Joining is by invite code (POST /join), and a
+    // code puts you in the suite, which gives you the entry this check wants.
+    if (league.importGroupId && req.userRole !== "ADMIN") {
+      const mine = await prisma.entry.findFirst({
+        where: { leagueId: league.id, userId: req.userId },
+        select: { id: true },
+      });
+      // 404 and not 403: whether a competition exists is not this caller's
+      // business either.
+      if (!mine) throw new AppError("League not found", 404);
+    }
 
     // Level on points means level in the table. Ranking by position in the
     // array handed one of them the higher place on nothing but the order the

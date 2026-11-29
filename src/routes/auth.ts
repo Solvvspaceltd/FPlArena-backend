@@ -8,6 +8,7 @@ import { claimPendingMemberships } from "../services/leagueImport";
 import { authenticate, AuthRequest } from "../middleware/authenticate";
 import {
   checkAccountStanding,
+  forgetAccountStatus,
   DEFAULT_REFUSAL,
   DEFAULT_REFUSAL_STATUS,
 } from "../services/accountStatus";
@@ -181,6 +182,8 @@ authRouter.post("/password", authenticate, async (req: AuthRequest, res, next) =
         passwordChangedAt: new Date(),
       },
     });
+    // So the new cutoff bites now rather than when the 30-second cache lapses.
+    forgetAccountStatus(user.id);
 
     res.json({ message: "Password changed." });
   } catch (e) { next(e); }
@@ -259,6 +262,7 @@ authRouter.post("/reset/confirm", async (req, res, next) => {
         data: { usedAt: new Date() },
       }),
     ]);
+    forgetAccountStatus(user.id);
 
     res.json({ message: "Password set. Sign in with it now." });
   } catch (e) { next(e); }

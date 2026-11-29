@@ -23,6 +23,7 @@ import {
 } from "../services/entitlements";
 import { seatCountFor } from "../services/leagueAccess";
 import { sendOnce } from "../services/push";
+import crypto from "crypto";
 
 export const billingRouter = Router();
 
@@ -164,7 +165,9 @@ billingRouter.post("/revenuecat", async (req, res, next) => {
       .trim()
       .replace(/^Bearer\s+/i, "");
     const want = String(secret).trim().replace(/^Bearer\s+/i, "");
-    if (!sent || sent !== want) throw new AppError("Bad webhook signature", 401);
+    if (!sent || !sameSecret(sent, want)) {
+      throw new AppError("Bad webhook signature", 401);
+    }
 
     const event = req.body?.event;
     if (!event?.id || !event?.type) throw new AppError("Malformed webhook body", 400);
@@ -470,3 +473,21 @@ billingRouter.post("/trial-backfill", authenticate, requireAdmin, async (req: Au
     res.json({ ok: true, days: body.days, until, granted: written.count, notified });
   } catch (err) { next(err); }
 });
+
+/**
+ * Compare two shared secrets without leaking their contents through timing.
+ *
+ * A plain !== returns as soon as two bytes differ, so how long the comparison
+ * takes depends on how much of the secret the caller got right. Over enough
+ * requests that is a way to guess it one character at a time. timingSafeEqual
+ * takes the same time whatever the input.
+ *
+ * It throws on a length mismatch, so the lengths are checked first — and that
+ * check does leak the length, which is not worth hiding.
+ */
+function sameSecret(a: string, b: string): boolean {
+  const left = Buffer.from(a, "utf8");
+  const right = Buffer.from(b, "utf8");
+  if (left.length !== right.length) return false;
+  return crypto.timingSafeEqual(left, right);
+}
