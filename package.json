@@ -1,7 +1,7 @@
 {
   "name": "fplarena-backend",
   "version": "2.0.0",
-  "description": "FPLArena backend — lean MVP, no payments",
+  "description": "FPLArena backend \u2014 lean MVP, no payments",
   "main": "dist/index.js",
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
@@ -12,11 +12,12 @@
     "db:push": "prisma db push",
     "db:studio": "prisma studio",
     "db:seed": "ts-node src/seed.ts",
-    "check": "npm run check:tokens && npm run check:entitlements && npm run check:scoring",
+    "check": "npm run check:tokens && npm run check:entitlements && npm run check:scoring && npm run check:divisions",
     "check:tokens": "ts-node scripts/check-token-cutoff.ts",
     "check:entitlements": "ts-node scripts/check-entitlements.ts",
     "check:scoring": "ts-node scripts/check-positional-scoring.ts",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "check:divisions": "ts-node scripts/check-divisions.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.10.0",

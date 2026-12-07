@@ -1,5 +1,8 @@
 import { prisma } from "../utils/prisma";
 import { fplService } from "./fpl";
+import { MIN_DIVISION_SIZE, movePlacesFor, reorderForPromotion } from "./divisionRules";
+// Re-exported so existing importers of these names keep working.
+export { MIN_DIVISION_SIZE, MOVE_SHARE, movePlacesFor, reorderForPromotion } from "./divisionRules";
 
 /**
  * Divisions and fixtures.
@@ -18,16 +21,6 @@ import { fplService } from "./fpl";
 // Premier and a League One rather than sitting in one flat table, and so late
 // joiners have somewhere to land. Applies to imported mini-leagues too.
 export const TARGET_DIVISION_SIZE = 10;
-export const MIN_DIVISION_SIZE = 4;
-// Two up, two down. Three would turn over half a small division each cycle,
-// which stops rivalries forming.
-export const PROMOTION_PLACES = 2;
-export const RELEGATION_PLACES = 2;
-// Promotion is NOT time based. A cycle ends when every division in the league
-// has settled all of its fixtures — see runPromotionRelegation — so each tier
-// plays everyone once (or twice, below) and the table is genuinely decided
-// before anyone moves. This constant is only a floor for how long a generated
-// cycle should last.
 export const CYCLE_GAMEWEEKS = 4;
 
 // A small division completes a single round robin very quickly — four players
@@ -420,18 +413,7 @@ export async function runPromotionRelegation(leagueId: string, nextStartGameweek
     )
   );
 
-  const order: string[] = [];
-  standings.forEach((tierEntries, i) => {
-    const up = i === 0 ? [] : tierEntries.slice(0, PROMOTION_PLACES).map((e) => e.id);
-    const down =
-      i === standings.length - 1
-        ? []
-        : tierEntries.slice(-RELEGATION_PLACES).map((e) => e.id);
-    const stay = tierEntries
-      .map((e) => e.id)
-      .filter((id) => !up.includes(id) && !down.includes(id));
-    order.push(...up, ...stay, ...down);
-  });
+  const order = reorderForPromotion(standings.map((t) => t.map((e) => e.id)));
 
   // buildDivisions seeds on totalPoints, so write the new order into a rank we
   // can seed from instead: rebuild explicitly in the order worked out above.
