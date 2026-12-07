@@ -10,6 +10,8 @@ import {
   settleFixtures,
   runPromotionRelegation,
   MIN_DIVISION_SIZE,
+  PROMOTION_PLACES,
+  RELEGATION_PLACES,
 } from "../services/divisions";
 
 export const divisionsRouter = Router();
@@ -216,6 +218,11 @@ divisionsRouter.get("/:leagueId", authenticate, async (req: AuthRequest, res, ne
         cycle: division.cycle,
         startGameweek: division.startGameweek,
         endGameweek: division.endGameweek,
+        // How many move at the end of a cycle. Sent rather than hard-coded in
+        // the app so that changing the rule is a deploy, not an App Store
+        // review. The app falls back to two and two if this is ever absent.
+        promotionPlaces: PROMOTION_PLACES,
+        relegationPlaces: RELEGATION_PLACES,
       },
       currentGameweek,
       myEntryId: myEntry?.id || null,
