@@ -385,6 +385,80 @@ export async function buildPlan(userId: string, opts: { fresh?: boolean } = {}) 
       };
     });
 
+  // Two named alternatives to the obvious armband.
+  //
+  // The top of capList is whoever is forecast highest, which in practice is the
+  // same premium every week and the same armband as most of the field. Being
+  // right alongside everybody gains nothing in a ten-person division, so the
+  // plan also names the player in the best recent form and the player fewest of
+  // your actual rivals own.
+  function nextFix(f: any) {
+    return (f.fixtures && f.fixtures[0] && f.fixtures[0][0]) || null;
+  }
+  // A kind fixture is worth something; home is worth a little more.
+  function fixtureKindness(f: any) {
+    const fx = nextFix(f);
+    if (!fx) return 1;
+    const byDifficulty = (6 - (fx.difficulty || 3)) / 3; // 1 is kindest
+    return byDifficulty * (fx.home ? 1.1 : 1);
+  }
+
+  // How many of the managers you are actually playing against own each player.
+  // Global ownership is the wrong number in a division of ten.
+  const rivalOwn = new Map<number, number>();
+  for (const r of rivals) {
+    for (const pk of r.picks) rivalOwn.set(pk.element, (rivalOwn.get(pk.element) || 0) + 1);
+  }
+
+  const eleven = myStarters.map((id) => P(id)).filter(Boolean) as any[];
+  const bestNext = eleven.length ? Math.max(...eleven.map((f) => f.next)) : 0;
+
+  function capRow(f: any, kind: string, why: string) {
+    const fx = nextFix(f);
+    return {
+      id: f.id, name: f.name, team: f.teamShort, fixture: fixtureLabel(f),
+      xp: round1(f.next * 2), haul: Math.round(f.haul * 100),
+      form: round1(f.form), owned: Math.round(f.owned),
+      rivalsOwning: rivalOwn.get(f.id) || 0, of: rivals.length,
+      home: fx ? !!fx.home : null, difficulty: fx ? fx.difficulty : null,
+      kind, why,
+    };
+  }
+
+  // Form: scoring rate over the last month, tilted by how kind the fixture is.
+  let capForm: any = null;
+  const byForm = eleven
+    .filter((f) => f.form > 0 && f.status === "a")
+    .sort((a, b) => b.form * fixtureKindness(b) - a.form * fixtureKindness(a));
+  if (byForm.length) {
+    const f = byForm[0];
+    const fx = nextFix(f);
+    capForm = capRow(
+      f, "FORM",
+      `${round1(f.form)} points a game over the last month` +
+        (fx ? `, ${fx.home ? "at home to" : "away to"} ${fx.opp} (difficulty ${fx.difficulty})` : "") +
+        "."
+    );
+  }
+
+  // Differential: fewest of your rivals own him, among players still forecast
+  // to do something. Without the floor this picks your worst starter.
+  let capDiff: any = null;
+  const pool = eleven.filter((f) => f.status === "a" && f.next >= bestNext * 0.55);
+  const byDiff = pool.sort(
+    (a, b) => (rivalOwn.get(a.id) || 0) - (rivalOwn.get(b.id) || 0) || b.next - a.next
+  );
+  if (byDiff.length && rivals.length) {
+    const f = byDiff[0];
+    const owning = rivalOwn.get(f.id) || 0;
+    capDiff = capRow(
+      f, "DIFFERENTIAL",
+      owning === 0
+        ? `None of your ${rivals.length} rivals own him. Every point is a point on all of them.`
+        : `Only ${owning} of your ${rivals.length} rivals own him.`
+    );
+  }
+
   let capPick: any = capList[0] || null;
   let capReason = capPick ? "Highest forecast in your starting eleven." : "";
   let capAlt: string | null = null;
@@ -419,8 +493,7 @@ export async function buildPlan(userId: string, opts: { fresh?: boolean } = {}) 
     .map(([id, count]) => ({ name: P(id)?.name || "", count }));
 
   // ---- Transfers ----
-  const rivalOwn = new Map<number, number>();
-  for (const r of rivals) for (const p of r.picks) rivalOwn.set(p.element, (rivalOwn.get(p.element) || 0) + 1);
+  // rivalOwn is built once, up with the captain picks.
   const H5 = Math.min(5, proj.horizon);
   const xp5 = (f: PlayerForecast) => f.xp.slice(0, H5).reduce((a, b) => a + b, 0);
   const clubCount = new Map<number, number>();
@@ -617,7 +690,8 @@ export async function buildPlan(userId: string, opts: { fresh?: boolean } = {}) 
     deadline: next?.deadline || null,
     squadFrom: srcGw,
     match,
-    captain: { pick: capPick, reason: capReason, alt: capAlt, list: capList, armbands: armbandList, divisionSize: rivals.length + 1 },
+    captain: { pick: capPick, reason: capReason, alt: capAlt, list: capList, armbands: armbandList,
+      form: capForm, differential: capDiff, divisionSize: rivals.length + 1 },
     transfers: {
       bank: round1(me.bank), freeTransfers, best: move1, second: move2, hitVerdict, hitWorth,
       targets, maxSpend, rivals: rivalCount,

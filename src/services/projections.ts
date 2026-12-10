@@ -48,6 +48,7 @@ export type PlayerForecast = {
   pos: number;
   price: number; // £m
   owned: number; // selected_by_percent
+  form: number; // FPL's own form: average points per game over the last 30 days
   status: string;
   news: string;
   xp: number[]; // one per gameweek in the horizon, index 0 = next gameweek
@@ -297,6 +298,7 @@ export function computeProjections(boot: any, fixtures: any[], fromGw: number, h
       pos,
       price: num(e.now_cost) / 10,
       owned: num(e.selected_by_percent),
+      form: num(e.form),
       status,
       news: e.news || "",
       xp,

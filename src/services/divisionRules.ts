@@ -74,3 +74,23 @@ export function reorderForPromotion(tiers: string[][]): string[] {
   }
   return order;
 }
+
+// How far behind the current gameweek a fixture must fall before it settles on
+// whatever scores exist, counting a missing one as nil.
+//
+// A fixture used to wait for BOTH managers to have a score, for ever. One
+// manager with no score — a failed sync, a team they unlinked, an account that
+// went quiet — held that fixture open, and promotion will not run while any
+// fixture in a cycle is unsettled. So a single missing score froze the whole
+// league's pyramid permanently: no promotion, no new cycle, and no fixtures for
+// anybody. Two gameweeks is long enough for the sync to catch up and short
+// enough that nobody is left with nothing to play.
+export const STALE_AFTER_GAMEWEEKS = 2;
+
+export function shouldSettleWithMissing(
+  gameweek: number,
+  currentGameweek: number | null | undefined
+): boolean {
+  if (currentGameweek == null || !isFinite(currentGameweek) || !isFinite(gameweek)) return false;
+  return currentGameweek - gameweek >= STALE_AFTER_GAMEWEEKS;
+}

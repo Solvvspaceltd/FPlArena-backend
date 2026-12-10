@@ -11,7 +11,13 @@
  *
  *   npm run check:divisions
  */
-import { movePlacesFor, reorderForPromotion, MIN_DIVISION_SIZE } from "../src/services/divisionRules";
+import {
+  movePlacesFor,
+  reorderForPromotion,
+  shouldSettleWithMissing,
+  MIN_DIVISION_SIZE,
+  STALE_AFTER_GAMEWEEKS,
+} from "../src/services/divisionRules";
 
 let failures = 0;
 
@@ -113,6 +119,25 @@ console.log("\n-- at the size the platform is being built for --");
   if (!ok) failures++;
   console.log(`${ok ? "PASS" : "FAIL"}  Elite 250 / Premier 1,250 / Championship 500: ${moved} moved`);
 }
+
+console.log("\n-- a missing score must not freeze the league --");
+check("a gameweek just gone still waits for the sync",
+  shouldSettleWithMissing(15, 15), false);
+check("one gameweek behind still waits",
+  shouldSettleWithMissing(14, 15), false);
+check("two behind settles on what exists",
+  shouldSettleWithMissing(13, 15), true);
+check("long past settles on what exists",
+  shouldSettleWithMissing(2, 16), true);
+check("the stuck cycle: GW13 fixtures when the season is at GW16",
+  shouldSettleWithMissing(13, 16), true);
+check("no current gameweek means wait, never guess",
+  shouldSettleWithMissing(13, null), false);
+check("an unknown current gameweek means wait",
+  shouldSettleWithMissing(13, undefined), false);
+check("a nonsense gameweek means wait",
+  shouldSettleWithMissing(NaN, 16), false);
+check("the grace period is two gameweeks", STALE_AFTER_GAMEWEEKS, 2);
 
 if (failures) {
   console.log(`\n${failures} case(s) failed.`);

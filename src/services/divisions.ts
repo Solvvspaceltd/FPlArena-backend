@@ -1,8 +1,20 @@
 import { prisma } from "../utils/prisma";
 import { fplService } from "./fpl";
-import { MIN_DIVISION_SIZE, movePlacesFor, reorderForPromotion } from "./divisionRules";
+import {
+  MIN_DIVISION_SIZE,
+  movePlacesFor,
+  reorderForPromotion,
+  shouldSettleWithMissing,
+} from "./divisionRules";
 // Re-exported so existing importers of these names keep working.
-export { MIN_DIVISION_SIZE, MOVE_SHARE, movePlacesFor, reorderForPromotion } from "./divisionRules";
+export {
+  MIN_DIVISION_SIZE,
+  MOVE_SHARE,
+  movePlacesFor,
+  reorderForPromotion,
+  shouldSettleWithMissing,
+  STALE_AFTER_GAMEWEEKS,
+} from "./divisionRules";
 
 /**
  * Divisions and fixtures.
@@ -241,6 +253,15 @@ export async function settlePendingFixtures() {
   });
   if (!pending.length) return 0;
 
+  // Needed to tell a gameweek that is merely waiting on a sync from one that
+  // has been waiting so long it is holding the cycle open.
+  let current: number | null = null;
+  try {
+    current = await fplService.getCurrentGameweek();
+  } catch {
+    current = null;
+  }
+
   let total = 0;
   for (const row of pending) {
     let finished = false;
@@ -250,7 +271,16 @@ export async function settlePendingFixtures() {
       continue; // FPL unavailable, try again next pass
     }
     if (!finished) continue;
-    total += await settleFixtures(row.gameweek, true);
+
+    const stale = shouldSettleWithMissing(row.gameweek, current);
+    const n = await settleFixtures(row.gameweek, true, stale);
+    if (n && stale) {
+      console.log(
+        `[fixtures] GW${row.gameweek}: settled ${n} on the scores on record, ` +
+          `missing ones counted as nil`
+      );
+    }
+    total += n;
   }
   return total;
 }
@@ -260,7 +290,7 @@ export async function settlePendingFixtures() {
  * job has already written. A bye is worth a win, so nobody is punished for an
  * odd division size.
  */
-export async function settleFixtures(gameweek: number, force = false) {
+export async function settleFixtures(gameweek: number, force = false, allowMissing = false) {
   // Results are only final once every match in the gameweek has been played.
   if (!force) {
     const finished = await fplService.isGwFinished(gameweek);
@@ -291,10 +321,13 @@ export async function settleFixtures(gameweek: number, force = false) {
     ]);
 
     // No score yet means the gameweek has not been synced for this manager.
-    if (!home) continue;
-    if (f.awayEntryId && !away) continue;
+    // Wait for it — but only while the gameweek is recent. Past that, settle on
+    // what exists, because one missing score must never hold a whole league's
+    // cycle open (see STALE_AFTER_GAMEWEEKS).
+    if (!home && !allowMissing) continue;
+    if (f.awayEntryId && !away && !allowMissing) continue;
 
-    const homePoints = home.points;
+    const homePoints = home ? home.points : 0;
     const awayPoints = away ? away.points : 0;
 
     await prisma.$transaction(async (tx) => {
