@@ -18,7 +18,8 @@
     "check:scoring": "ts-node scripts/check-positional-scoring.ts",
     "postinstall": "prisma generate",
     "check:divisions": "ts-node scripts/check-divisions.ts",
-    "check:cycle": "ts-node scripts/check-cycle.ts"
+    "check:cycle": "ts-node scripts/check-cycle.ts",
+    "check:promotion": "ts-node scripts/check-promotion-dryrun.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.10.0",
