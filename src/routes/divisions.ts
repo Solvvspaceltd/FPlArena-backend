@@ -130,6 +130,12 @@ divisionsRouter.get("/:leagueId", authenticate, async (req: AuthRequest, res, ne
           name: d.name,
           tier: d.tier,
           isMine: d.id === division.id,
+          // Each table carries its own cut line. Divisions in one cycle can
+          // differ in size by one, and the share that moves is a function of
+          // size, so a manager looking at the division below must see that
+          // division's number, not the number for their own.
+          promotionPlaces: movePlacesFor(rows.length),
+          relegationPlaces: movePlacesFor(rows.length),
           fixtures: divFixtures.map((f) => ({
             id: f.id,
             round: f.round,
