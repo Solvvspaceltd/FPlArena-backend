@@ -15,6 +15,7 @@ import {
   movePlacesFor,
   reorderForPromotion,
   shouldSettleWithMissing,
+  equaliseRounds,
   MIN_DIVISION_SIZE,
   STALE_AFTER_GAMEWEEKS,
 } from "../src/services/divisionRules";
@@ -138,6 +139,38 @@ check("an unknown current gameweek means wait",
 check("a nonsense gameweek means wait",
   shouldSettleWithMissing(NaN, 16), false);
 check("the grace period is two gameweeks", STALE_AFTER_GAMEWEEKS, 2);
+
+console.log("\n-- every division in a league must finish together --");
+{
+  // A round robin of n players is n-1 rounds (n even) or n (n odd, with byes).
+  function rr(n: number): Array<Array<[string, string | null]>> {
+    const rounds = n % 2 === 0 ? n - 1 : n;
+    return Array.from({ length: rounds }, () => [["a", "b"]] as Array<[string, string | null]>);
+  }
+
+  // The real case: a Premier of eight beside a Championship of five.
+  const out = equaliseRounds([rr(8), rr(5)], 4);
+  check("eight and five now play the same number of rounds",
+    out[0].length === out[1].length, true);
+  check("and that number is the longer of the two",
+    out[0].length, Math.max(rr(8).length, rr(5).length));
+
+  const three = equaliseRounds([rr(10), rr(6), rr(4)], 4);
+  check("three uneven divisions all level up",
+    three.every((s) => s.length === three[0].length), true);
+
+  const floor = equaliseRounds([rr(4)], 6);
+  check("a cycle is never shorter than the floor", floor[0].length >= 6, true);
+
+  const already = equaliseRounds([rr(8), rr(8)], 4);
+  check("equal divisions are left alone", already[0].length, rr(8).length);
+
+  check("an empty league does not throw", equaliseRounds([], 4).length, 0);
+
+  // Padding must replay real fixtures, never produce empty rounds.
+  check("padded rounds still contain fixtures",
+    out[1].every((r) => r.length > 0), true);
+}
 
 if (failures) {
   console.log(`\n${failures} case(s) failed.`);

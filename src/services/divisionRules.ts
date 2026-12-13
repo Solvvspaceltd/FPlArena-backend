@@ -94,3 +94,40 @@ export function shouldSettleWithMissing(
   if (currentGameweek == null || !isFinite(currentGameweek) || !isFinite(gameweek)) return false;
   return currentGameweek - gameweek >= STALE_AFTER_GAMEWEEKS;
 }
+
+/**
+ * Give every division in a league the same number of rounds.
+ *
+ * A cycle ends only when EVERY division has played out its fixtures, so a
+ * league whose divisions have different schedule lengths leaves the short ones
+ * idle. That is exactly what happened: a Premier of eight played to GW13 while
+ * a Championship of five played to GW15, and the eight had nothing to play for
+ * two gameweeks while the five caught up. Nothing was broken; the schedule was
+ * simply uneven.
+ *
+ * Short schedules are padded by replaying the round robin, reversed first so
+ * nobody plays the same fixture the same way round twice running.
+ */
+export function equaliseRounds<T>(
+  schedules: Array<Array<Array<[T, T | null]>>>,
+  minRounds = 0
+): Array<Array<Array<[T, T | null]>>> {
+  const longest = schedules.reduce((m, s) => Math.max(m, s.length), 0);
+  const target = Math.max(longest, minRounds);
+
+  return schedules.map((base) => {
+    if (!base.length || base.length >= target) return base;
+    const out = base.slice();
+    while (out.length < target) {
+      const extra = out.length - base.length;
+      const src = base[extra % base.length];
+      const lap = Math.floor(extra / base.length);
+      out.push(
+        lap % 2 === 0
+          ? (src.map(([h, a]) => [a, h]) as Array<[T, T | null]>)
+          : (src.map(([h, a]) => [h, a]) as Array<[T, T | null]>)
+      );
+    }
+    return out;
+  });
+}

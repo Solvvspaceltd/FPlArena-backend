@@ -5,6 +5,7 @@ import {
   movePlacesFor,
   reorderForPromotion,
   shouldSettleWithMissing,
+  equaliseRounds,
 } from "./divisionRules";
 // Re-exported so existing importers of these names keep working.
 export {
@@ -13,6 +14,7 @@ export {
   movePlacesFor,
   reorderForPromotion,
   shouldSettleWithMissing,
+  equaliseRounds,
   STALE_AFTER_GAMEWEEKS,
 } from "./divisionRules";
 
@@ -133,12 +135,10 @@ export function divisionCountFor(memberCount: number) {
  * still working through its single round robin.
  */
 export function scheduleFor<T>(players: T[]): Array<Array<[T, T | null]>> {
-  const single = roundRobin(players);
-  if (players.length >= DOUBLE_ROUND_ROBIN_BELOW) return single;
-  const reverse = single.map((round) =>
-    round.map(([home, away]) => [away, home] as [T | null, T | null])
-  ) as Array<Array<[T, T | null]>>;
-  return single.concat(reverse);
+  // One round robin. Levelling a league's divisions to a common length is
+  // equaliseRounds' job now - doubling only the small ones was what made the
+  // schedules uneven in the first place.
+  return roundRobin(players);
 }
 
 export async function buildDivisions(leagueId: string, startGameweek: number, cycle = 1) {
@@ -182,6 +182,9 @@ export async function buildDivisions(leagueId: string, startGameweek: number, cy
   const perDivision = Math.ceil(remaining / lowerDivisions);
   let totalFixtures = 0;
 
+  // Work out every division's membership first, so all of them can be handed
+  // the same number of rounds and finish together.
+  const slices: Array<{ tier: number; ids: string[] }> = [];
   for (let tier = 1; tier <= count; tier++) {
     let slice;
     if (hasElite && tier === 1) {
@@ -192,8 +195,18 @@ export async function buildDivisions(leagueId: string, startGameweek: number, cy
                             eliteTake + (idx + 1) * perDivision);
     }
     if (slice.length < 2) continue;
+    slices.push({ tier, ids: slice.map((e) => e.id) });
+  }
 
-    const rounds = scheduleFor(slice.map((e) => e.id));
+  const schedules = equaliseRounds(
+    slices.map((s) => scheduleFor(s.ids)),
+    CYCLE_GAMEWEEKS
+  );
+
+  for (let i = 0; i < slices.length; i++) {
+    const tier = slices[i].tier;
+    const slice = slices[i].ids.map((id) => ({ id }));
+    const rounds = schedules[i];
     const endGameweek = Math.min(38, startGameweek + rounds.length - 1);
 
     const division = await prisma.division.create({
@@ -473,11 +486,22 @@ export async function buildDivisionsFromOrder(
   const perDivision = Math.ceil(orderedEntryIds.length / count);
   let totalFixtures = 0;
 
+  const slices: Array<{ tier: number; ids: string[] }> = [];
   for (let tier = 1; tier <= count; tier++) {
-    const slice = orderedEntryIds.slice((tier - 1) * perDivision, tier * perDivision);
-    if (slice.length < 2) continue;
+    const s = orderedEntryIds.slice((tier - 1) * perDivision, tier * perDivision);
+    if (s.length < 2) continue;
+    slices.push({ tier, ids: s });
+  }
 
-    const rounds = scheduleFor(slice);
+  const schedules = equaliseRounds(
+    slices.map((s) => scheduleFor(s.ids)),
+    CYCLE_GAMEWEEKS
+  );
+
+  for (let i = 0; i < slices.length; i++) {
+    const tier = slices[i].tier;
+    const slice = slices[i].ids;
+    const rounds = schedules[i];
     const endGameweek = Math.min(38, startGameweek + rounds.length - 1);
 
     const division = await prisma.division.create({

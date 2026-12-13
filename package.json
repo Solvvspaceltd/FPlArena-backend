@@ -17,7 +17,8 @@
     "check:entitlements": "ts-node scripts/check-entitlements.ts",
     "check:scoring": "ts-node scripts/check-positional-scoring.ts",
     "postinstall": "prisma generate",
-    "check:divisions": "ts-node scripts/check-divisions.ts"
+    "check:divisions": "ts-node scripts/check-divisions.ts",
+    "check:cycle": "ts-node scripts/check-cycle.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.10.0",
