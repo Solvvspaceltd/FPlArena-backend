@@ -68,9 +68,9 @@ async function main() {
       let fin: any = "?";
       try { fin = await fplService.isGwFinished(gw); } catch { fin = "FPL ERROR"; }
       const stale = shouldSettleWithMissing(gw, current);
-      console.log(`    GW${gw}: ${n} fixture(s)  finished=${fin}  staleRuleWouldSettle=${stale}`);
+      console.log(`    GW${gw}: ${n} fixture(s)  dataChecked=${fin}  staleRuleWouldSettle=${stale}`);
       if (fin !== true) {
-        console.log(`      >>> BLOCKED: FPL does not report GW${gw} as finished, so settleFixtures skips it entirely.`);
+        console.log(`      >>> BLOCKED: FPL has not set data_checked on GW${gw} yet, so settleFixtures skips it. That flag goes true once bonus points are confirmed, which is normally a day or so after the last match - matches being over is not enough.`);
       }
     }
 
