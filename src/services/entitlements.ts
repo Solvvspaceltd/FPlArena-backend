@@ -64,6 +64,16 @@ export const PRO_PRODUCTS: Record<string, { period: "MONTH" | "YEAR"; pence: num
   clashd_pro_yearly:  { period: "YEAR",  pence: 2999 },
 };
 
+/* These three were deleted from App Store Connect on 14 December 2026, before
+   the 1.0 submission, so that only the two Analysis subscriptions went to
+   review. Nothing reaches them in the meantime: ClubAccessBand returns null
+   unless a league has an importGroupId, and imports are off in the shipping
+   build.
+
+   When Club comes back, recreate the products under EXACTLY these ids. A
+   product id is burned permanently once used, so if App Store Connect will
+   not reuse one, change the key here to match the new id instead. The two
+   sides must agree or the entitlement lookup fails without saying why.       */
 export const CLUB_PRODUCTS: Record<string, { seats: number; pence: number }> = {
   clashd_club_10: { seats: 10, pence: 2000 },
   clashd_club_25: { seats: 25, pence: 4500 },
