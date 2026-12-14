@@ -425,40 +425,6 @@ export async function buildPlan(userId: string, opts: { fresh?: boolean } = {}) 
     };
   }
 
-  // Form: scoring rate over the last month, tilted by how kind the fixture is.
-  let capForm: any = null;
-  const byForm = eleven
-    .filter((f) => f.form > 0 && f.status === "a")
-    .sort((a, b) => b.form * fixtureKindness(b) - a.form * fixtureKindness(a));
-  if (byForm.length) {
-    const f = byForm[0];
-    const fx = nextFix(f);
-    capForm = capRow(
-      f, "FORM",
-      `${round1(f.form)} points a game over the last month` +
-        (fx ? `, ${fx.home ? "at home to" : "away to"} ${fx.opp} (difficulty ${fx.difficulty})` : "") +
-        "."
-    );
-  }
-
-  // Differential: fewest of your rivals own him, among players still forecast
-  // to do something. Without the floor this picks your worst starter.
-  let capDiff: any = null;
-  const pool = eleven.filter((f) => f.status === "a" && f.next >= bestNext * 0.55);
-  const byDiff = pool.sort(
-    (a, b) => (rivalOwn.get(a.id) || 0) - (rivalOwn.get(b.id) || 0) || b.next - a.next
-  );
-  if (byDiff.length && rivals.length) {
-    const f = byDiff[0];
-    const owning = rivalOwn.get(f.id) || 0;
-    capDiff = capRow(
-      f, "DIFFERENTIAL",
-      owning === 0
-        ? `None of your ${rivals.length} rivals own him. Every point is a point on all of them.`
-        : `Only ${owning} of your ${rivals.length} rivals own him.`
-    );
-  }
-
   let capPick: any = capList[0] || null;
   let capReason = capPick ? "Highest forecast in your starting eleven." : "";
   let capAlt: string | null = null;
@@ -480,6 +446,47 @@ export async function buildPlan(userId: string, opts: { fresh?: boolean } = {}) 
       capPick = capList[0];
       capReason = `This match is too close to call. Take the highest forecast: ${capPick.name}.`;
     }
+  }
+
+  // The two other ways to play the armband. Both are worked out after the
+  // pick is settled and both exclude it: offering the obvious one back as
+  // its own alternative is the thing this card exists to avoid.
+  const capName: string | null = capPick ? capPick.name : null;
+
+  // Form: scoring rate over the last month, tilted by how kind the fixture is.
+  let capForm: any = null;
+  const byForm = eleven
+    .filter((f) => f.form > 0 && f.status === "a" && f.name !== capName)
+    .sort((a, b) => b.form * fixtureKindness(b) - a.form * fixtureKindness(a));
+  if (byForm.length) {
+    const f = byForm[0];
+    const fx = nextFix(f);
+    capForm = capRow(
+      f, "FORM",
+      `${round1(f.form)} points a game over the last month` +
+        (fx ? `, ${fx.home ? "at home to" : "away to"} ${fx.opp} (difficulty ${fx.difficulty})` : "") +
+        "."
+    );
+  }
+
+  // Differential: fewest of your rivals own him, among players still forecast
+  // to do something. Without the floor this picks your worst starter.
+  let capDiff: any = null;
+  const pool = eleven.filter(
+    (f) => f.status === "a" && f.next >= bestNext * 0.55 && f.name !== capName
+  );
+  const byDiff = pool.sort(
+    (a, b) => (rivalOwn.get(a.id) || 0) - (rivalOwn.get(b.id) || 0) || b.next - a.next
+  );
+  if (byDiff.length && rivals.length) {
+    const f = byDiff[0];
+    const owning = rivalOwn.get(f.id) || 0;
+    capDiff = capRow(
+      f, "DIFFERENTIAL",
+      owning === 0
+        ? `None of your ${rivals.length} rivals own him. Every point is a point on all of them.`
+        : `Only ${owning} of your ${rivals.length} rivals own him.`
+    );
   }
 
   // Last week's armbands across the division.
@@ -540,9 +547,13 @@ export async function buildPlan(userId: string, opts: { fresh?: boolean } = {}) 
   }
   let hitVerdict = "";
   let hitWorth = false;
+  // The heading has to agree with the sentence under it. With free transfers
+  // in hand there is no hit, and calling it one reads as a mistake.
+  let hitLabel = "TAKING A HIT";
   if (move2) {
     if (freeTransfers >= 2) {
       hitVerdict = `You have ${freeTransfers} free transfers. ${move2.out.name} to ${move2.in.name} adds ${move2.gain} more at no cost.`;
+      hitLabel = "A SECOND MOVE, FREE";
       hitWorth = true;
     } else if (move2.gain > 4) {
       hitVerdict = `Yes. ${move2.out.name} to ${move2.in.name} gains ${move2.gain} over five gameweeks, more than the 4 it costs.`;
@@ -693,7 +704,7 @@ export async function buildPlan(userId: string, opts: { fresh?: boolean } = {}) 
     captain: { pick: capPick, reason: capReason, alt: capAlt, list: capList, armbands: armbandList,
       form: capForm, differential: capDiff, divisionSize: rivals.length + 1 },
     transfers: {
-      bank: round1(me.bank), freeTransfers, best: move1, second: move2, hitVerdict, hitWorth,
+      bank: round1(me.bank), freeTransfers, best: move1, second: move2, hitVerdict, hitLabel, hitWorth,
       targets, maxSpend, rivals: rivalCount,
     },
     chips: { mine: chipRows, rivals: rivalChips, risk: chipRisk, half: half(nextGw) },
