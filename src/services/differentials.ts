@@ -174,6 +174,10 @@ export async function packDifferentials(userId: string) {
 
   // Your edge: already yours, and rare in the pack.
   const edge = isMine
+    // Available and actually forecast to do something. Without this a player
+    // who is out and forecast zero still reads as "your edge", which is the
+    // opposite of what the card is telling you.
+    .filter((p) => p.status === "a" && p.xp > 0)
     .filter((p) => p.ownedPack / Math.max(1, nPack) <= 0.25)
     .sort((a, b) => b.xp - a.xp)
     .slice(0, 6);

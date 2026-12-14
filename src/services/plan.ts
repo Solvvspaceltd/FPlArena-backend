@@ -643,6 +643,12 @@ export async function buildPlan(userId: string, opts: { fresh?: boolean } = {}) 
         : `Worth considering. Your squad ranks ${myRank} of ${table.length} in your division over the next six.`,
     });
   }
+  // A chip that is gone cannot be spent, so it carries no week and no gain.
+  // Leaving those on produced "Already played" next to "GW17, +2.3".
+  for (const row of chipRows) {
+    if (!row.available) { row.gameweek = null; row.gain = null; row.why = null; }
+  }
+
   const rivalChips = [...(opp && !rivals.find((r) => r.teamId === opp!.teamId) ? [opp] : []), ...rivals]
     .map((r) => ({ name: r.name, held: chipsHeld(r.history, nextGw), opponent: !!opp && r.teamId === opp.teamId }));
   const bbHolders = rivalChips.filter((r) => r.held.bboost).length;

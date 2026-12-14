@@ -275,10 +275,23 @@ analysisRouter.get("/", authenticate, requirePro, async (req: AuthRequest, res, 
       });
       const byGw = new Map<number, number>();
       for (const r of scores) if (!byGw.has(r.gameweek)) byGw.set(r.gameweek, r.points);
+
+      // Rate a gameweek that is over, never one still being played. Halfway
+      // through, a part-scored week sits far below a full-week average and
+      // comes out as 1.4 out of 10 under the word TOUGH, which is a poor
+      // thing to tell someone whose players have not all kicked off. The
+      // gameweek report on the same screen already falls back to the last
+      // finished week, so this now agrees with it.
+      const gwDone = await fplService.isGwFinished(gw).catch(() => false);
+      const rateGw = gwDone
+        ? gw
+        : Math.max(...[...byGw.keys()].filter((g) => g < gw), 0);
+      if (!gwDone) byGw.delete(gw);
+
       const vals = Array.from(byGw.values());
-      if (vals.length) {
+      if (vals.length && rateGw > 0) {
         const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-        const thisGw = byGw.get(gw) ?? avg;
+        const thisGw = byGw.get(rateGw) ?? avg;
         // 5.0 is average; +/- scaled by how far from average, clamped 1-10.
         rating = Math.max(1, Math.min(10, 5 + (thisGw - avg) / 6));
         rating = Math.round(rating * 10) / 10;
