@@ -32,7 +32,37 @@ const MIN_TO_PLAY = 2;
  * Place every entry in a league that has no division yet.
  * Returns how many were placed and which divisions were touched.
  */
+/**
+ * One placement run per league at a time.
+ *
+ * This is called on every join, fire and forget. With fifteen testers that is
+ * harmless. With two hundred people joining on Boxing Day it is two hundred
+ * concurrent runs over the same rows: each reads the same unassigned entries,
+ * each sees the lowest division full, and each creates another division at the
+ * same tier, then regenerates the same fixtures underneath the others.
+ *
+ * A Postgres advisory lock keyed on the league makes the run exclusive. If the
+ * lock is already held, this call does nothing and that is correct — the run
+ * holding it re-reads the table and will pick up this entry too.
+ */
+async function withLeagueLock<T>(leagueId: string, fn: () => Promise<T>): Promise<T | null> {
+  const rows = await prisma.$queryRaw<{ locked: boolean }[]>`
+    SELECT pg_try_advisory_lock(hashtext(${"clashd:place:" + leagueId})) AS locked`;
+  if (!rows[0]?.locked) return null;
+  try {
+    return await fn();
+  } finally {
+    await prisma.$queryRaw`
+      SELECT pg_advisory_unlock(hashtext(${"clashd:place:" + leagueId}))`;
+  }
+}
+
 export async function placeUnassignedEntries(leagueId: string) {
+  const result = await withLeagueLock(leagueId, () => placeUnassignedEntriesLocked(leagueId));
+  return result ?? { placed: 0, divisions: [] as string[], skipped: "already running" };
+}
+
+async function placeUnassignedEntriesLocked(leagueId: string) {
   const league = await prisma.league.findUnique({ where: { id: leagueId } });
   if (!league) throw new Error("League not found.");
 
