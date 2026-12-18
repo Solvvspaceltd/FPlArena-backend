@@ -8,7 +8,9 @@ import { sendOnce, usersWithDevices } from "../services/push";
  * Scheduled pushes. One pass every fifteen minutes decides what is due:
  *
  *   24 hours before a deadline   reminder that the plan is ready
+ *   the evening before           the duel: your differential against theirs
  *   2 hours before a deadline    the match forecast and our captain pick
+ *   45 minutes before            last call, with whatever is still unresolved
  *   up to 36 hours before        captain flagged as a doubt
  *   once a gameweek is checked   head-to-head result, and top scorer
  *
@@ -26,6 +28,36 @@ export function startPushJobs() {
     runPushCycle().catch((e) => console.error("[push] cycle failed", e));
   });
   console.log("[push] jobs scheduled");
+}
+
+/* Nothing fires between 22:00 and 07:00 in London.
+ *
+ * The evening alert is defined relative to the deadline, and FPL deadlines
+ * move: fourteen hours before a Saturday 11:00 deadline is a reasonable
+ * Friday evening, but fourteen hours before a Tuesday 18:30 deadline is half
+ * past four in the morning. The window it fires in is therefore wide, and
+ * this guard decides when within that window it is acceptable to send - which
+ * means it lands on the evening where there is one, and first thing in the
+ * morning where there is not, rather than waking anybody up. */
+function wakingInLondon(now: number) {
+  const h = Number(new Date(now).toLocaleString("en-GB", {
+    timeZone: "Europe/London", hour: "2-digit", hour12: false,
+  }).slice(0, 2));
+  return Number.isFinite(h) && h >= 7 && h < 22;
+}
+
+/* Has this manager already heard from us about this squad recently?
+ *
+ * Somebody whose captain is flagged gets the doubt alert, and would then get
+ * the duel alert an hour later about the same eleven. One of those is worth
+ * interrupting them for; two is how an app gets its notifications switched
+ * off. */
+async function heardRecently(userId: string, prefix: string, withinMs: number) {
+  const row = await prisma.pushLog.findFirst({
+    where: { userId, key: { startsWith: prefix }, sentAt: { gt: new Date(Date.now() - withinMs) } },
+    select: { id: true },
+  });
+  return !!row;
 }
 
 function londonTime(iso: string) {
@@ -61,7 +93,12 @@ export async function runPushCycle(now = Date.now()) {
     if (next?.deadline) {
       const hours = (new Date(next.deadline).getTime() - now) / 3600000;
       if (hours > 23.5 && hours <= 24.5) await deadlineDayBefore(users, next.id, next.deadline);
+      // Wide window, narrow guard: the key dedupes, so the first waking cycle
+      // inside it sends and the rest are refused. That is what puts this in
+      // the evening when there is one and the morning when there is not.
+      if (hours > 3 && hours <= 15 && wakingInLondon(now)) await deadlineDuel(users, next.id);
       if (hours > 1.5 && hours <= 2.25) await deadlineTwoHours(users, next.id);
+      if (hours > 0.6 && hours <= 0.95 && wakingInLondon(now)) await deadlineLastCall(users, next.id);
       if (hours > 1 && hours <= 36) await captainDoubts(users, next.id);
     }
     await results(users);
@@ -96,6 +133,69 @@ async function deadlineTwoHours(users: string[], gw: number) {
     } catch (e) { /* send the plain version */ }
     await sendOnce(userId, `deadline2:${gw}`, "deadline",
       `Gameweek ${gw} deadline in 2 hours`, body, { screen: "plan" });
+  }
+}
+
+/* The duel, the evening before.
+ *
+ * Analysis already works out which two players are genuine alternatives to
+ * one another - same position, one in each squad - so this says something no
+ * other FPL app can tell a manager: not "the deadline is coming" but "this is
+ * the player your week turns on, and here is who he is up against". */
+async function deadlineDuel(users: string[], gw: number) {
+  for (const userId of users) {
+    // Skip anybody who has just had the captain-doubt alert about this squad.
+    if (await heardRecently(userId, `capdoubt:${gw}:`, 6 * 3600000)) continue;
+    try {
+      const plan: any = await buildPlan(userId);
+      if (!plan?.ready || !plan.match) continue;
+      const d = (plan.match.duels || [])[0];
+      if (!d || !d[0] || !d[1]) continue;
+      await sendOnce(userId, `duel:${gw}`, "analysis",
+        `${d[0].name} against ${d[1].name}`,
+        `Your week turns on this one. ${d[0].name} is forecast ${d[0].xp}, ` +
+        `${plan.match.opponent}'s ${d[1].name} ${d[1].xp}.`,
+        { screen: "plan" });
+    } catch (e) { /* no duel is better than a wrong one */ }
+  }
+}
+
+/* Last call. Only sent when there is something still worth saying: a doubt in
+ * the eleven, or the captain we would take. A notification 45 minutes before
+ * a deadline that only says "45 minutes to the deadline" has already been
+ * sent twice today and is the one that gets the category switched off. */
+async function deadlineLastCall(users: string[], gw: number) {
+  const boot = await fplService.getBootstrap().catch(() => null);
+  const els: Record<number, any> = {};
+  for (const e of boot?.elements || []) els[e.id] = e;
+
+  for (const userId of users) {
+    try {
+      const plan: any = await buildPlan(userId);
+      if (!plan?.ready) continue;
+
+      // A starter who is flagged is the most useful thing left to say.
+      const starters = (plan.squad?.players || []).filter((p: any) => p.starter);
+      const flagged = starters
+        .map((p: any) => ({ p, el: els[p.id] }))
+        .filter((x: any) => x.el && (x.el.status !== "a" ||
+          (x.el.chance_of_playing_next_round != null && x.el.chance_of_playing_next_round < 75)))[0];
+
+      let title: string, body: string;
+      if (flagged) {
+        const c = flagged.el.chance_of_playing_next_round;
+        title = `${flagged.el.web_name} is still in your eleven`;
+        body = (c === 0 ? "He is ruled out" : `He is ${c ?? "a"}% to play`) +
+          ". Forty-five minutes to move him.";
+      } else if (plan.captain?.pick?.name) {
+        title = "Forty-five minutes left";
+        body = `Captain ${plan.captain.pick.name}, forecast ${plan.captain.pick.xp}.` +
+          (plan.match ? ` You are ${Math.round(plan.match.winChance)}% to beat ${plan.match.opponent}.` : "");
+      } else {
+        continue;
+      }
+      await sendOnce(userId, `lastcall:${gw}`, "deadline", title, body, { screen: "plan" });
+    } catch (e) { /* skip this manager rather than send something vague */ }
   }
 }
 

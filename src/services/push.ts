@@ -9,7 +9,19 @@ import { prisma } from "../utils/prisma";
  * cron run or a second server from sending the same alert twice.
  */
 
-export const DEFAULT_PREFS = { deadline: true, captain: true, results: true };
+/* A device can turn any of these off on its own.
+ *
+ * `analysis` is separate from `deadline` on purpose. The deadline alerts are
+ * the ones somebody genuinely needs - the plan is ready, two hours left, last
+ * call. The analysis ones are commentary: good commentary, but if a manager
+ * decides it is too much, they should be able to drop it without also losing
+ * the reminder that stops them missing a gameweek. Filing both under one
+ * switch would have made the useful alert the casualty of the chatty one.
+ *
+ * A device that predates this key has no stored value for it, and mergePrefs
+ * falls through to the default, so existing installs get it switched on
+ * without a migration. The toggle appears in the app in 1.0.1. */
+export const DEFAULT_PREFS = { deadline: true, captain: true, results: true, analysis: true };
 export type PushKind = keyof typeof DEFAULT_PREFS;
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";

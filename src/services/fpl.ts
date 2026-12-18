@@ -13,6 +13,33 @@ let fixturesCache: { data: any; at: number } | null = null;
 const FIXTURES_TTL_MS = 1000 * 60 * 60 * 6;
 const BOOTSTRAP_TTL_MS = 5 * 60 * 1000;
 
+/* Squads and histories, cached per team.
+ *
+ * These were the only hot endpoints with no cache at all, and they are the
+ * ones called most. buildPlan reads the user's squad plus up to twelve
+ * division rivals - about twenty-six calls - and the push cycle runs it once
+ * per user. Everyone in a division therefore fetched everyone else in it, so
+ * a division of ten cost roughly two hundred calls where twenty unique ones
+ * would do, against an unofficial API that rate-limits.
+ *
+ * A short TTL is enough to collapse a pass to one call per team, and is still
+ * correct before a deadline, when a squad can change at any moment. After the
+ * deadline picks are immutable, but a short window costs little and keeps one
+ * rule rather than two.
+ */
+type TeamCache = { data: any; at: number };
+const picksCache = new Map<string, TeamCache>();
+const historyCache = new Map<number, TeamCache>();
+const TEAM_TTL_MS = 3 * 60 * 1000;
+
+// Unbounded maps would grow with every team ever seen. Both are swept
+// whenever they pass this size, which at launch volumes never happens.
+const TEAM_CACHE_MAX = 5000;
+function sweep(map: Map<any, TeamCache>, now: number) {
+  if (map.size < TEAM_CACHE_MAX) return;
+  for (const [k, v] of map) if (now - v.at >= TEAM_TTL_MS) map.delete(k);
+}
+
 /**
  * Every request to FPL goes through the axios instance above, so counting here
  * counts all of them and no caller can forget to. The sync logs the delta at
@@ -68,19 +95,36 @@ export const fplService = {
   },
 
   async getGwPicks(teamId: number, gw: number) {
+    const key = teamId + ":" + gw;
+    const now = Date.now();
+    const hit = picksCache.get(key);
+    // A 404 is cached as null too: a team with no squad for that gameweek is
+    // asked for by every rival's plan, and each miss was a fresh round trip.
+    if (hit && now - hit.at < TEAM_TTL_MS) return hit.data;
     try {
       const { data } = await api.get(`/entry/${teamId}/event/${gw}/picks/`);
-    this.assertUsable(data, "picks");
+      this.assertUsable(data, "picks");
+      sweep(picksCache, now);
+      picksCache.set(key, { data, at: now });
       return data;
     } catch (e: any) {
-      if (e.response?.status === 404) return null;
+      if (e.response?.status === 404) {
+        sweep(picksCache, now);
+        picksCache.set(key, { data: null, at: now });
+        return null;
+      }
       throw e;
     }
   },
 
   async getHistory(teamId: number) {
+    const now = Date.now();
+    const hit = historyCache.get(teamId);
+    if (hit && now - hit.at < TEAM_TTL_MS) return hit.data;
     const { data } = await api.get(`/entry/${teamId}/history/`);
     this.assertUsable(data, "history");
+    sweep(historyCache, now);
+    historyCache.set(teamId, { data, at: now });
     return data;
   },
 
