@@ -172,12 +172,31 @@ export async function packDifferentials(userId: string) {
     .sort((a, b) => b.ownedBelow * b.xp - a.ownedBelow * a.xp)
     .slice(0, 6);
 
-  // Your edge: already yours, and rare in the pack.
+  /* Your ownership edge: yours, rare in the pack, AND forecast above what a
+     player in that position is worth.
+
+     This used to ask only that a player was available and forecast above
+     zero, which meant rarity alone could put somebody on the card. A
+     forward nobody owns and nobody wants, forecast 1.2 over the run, is not
+     an edge - he is a reason the pack is beating you. Rarity is only an
+     advantage when the rare player is any good.
+
+     The bar is the average forecast for his own position across everyone in
+     the comparison, so it moves with the gameweek and with the pack rather
+     than being a number picked here. Comparing across positions would not
+     work: four points is a fine week for a goalkeeper and a poor one for a
+     striker. */
+  const posAvg = new Map<string, number>();
+  for (const pos of ["GK", "DEF", "MID", "FWD"]) {
+    const pool = all.filter((p) => p.pos === pos && p.status === "a" && p.xp > 0);
+    posAvg.set(pos, pool.length
+      ? pool.reduce((s, p) => s + p.xp, 0) / pool.length
+      : 0);
+  }
+
   const edge = isMine
-    // Available and actually forecast to do something. Without this a player
-    // who is out and forecast zero still reads as "your edge", which is the
-    // opposite of what the card is telling you.
     .filter((p) => p.status === "a" && p.xp > 0)
+    .filter((p) => p.xp >= (posAvg.get(p.pos) || 0))
     .filter((p) => p.ownedPack / Math.max(1, nPack) <= 0.25)
     .sort((a, b) => b.xp - a.xp)
     .slice(0, 6);
