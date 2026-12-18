@@ -683,13 +683,19 @@ export async function buildPlan(userId: string, opts: { fresh?: boolean } = {}) 
     const mine = avgDiff(myStarters);
     const others = rivals.map((r) => avgDiff(r.picks.filter((p) => p.position <= 11).map((p) => p.element)));
     const easier = others.filter((o) => mine < o).length;
+    // Carry the club and the difficulty, not just the name. A screen that
+    // wants to show the shirt cannot look a club up from a surname, and a run
+    // is easier to judge against its number than against an adjective.
     const byRun = myStarters.map((id) => P(id)).filter(Boolean)
-      .map((f) => ({ name: f.name, avg: diff[f.team]?.avg || 3 }))
+      .map((f) => ({ name: f.name, team: f.teamShort, avg: round1(diff[f.team]?.avg || 3) }))
       .sort((a, b) => a.avg - b.avg);
     fixtureRun = {
       easierThan: easier, rivals: others.length,
       best: byRun.slice(0, 2).map((x) => x.name),
       worst: byRun.slice(-2).map((x) => x.name),
+      // The same two runs with the club and the figure attached.
+      easiest: byRun.slice(0, 3),
+      hardest: byRun.slice(-3).reverse(),
     };
   } catch (e) { /* optional */ }
 
