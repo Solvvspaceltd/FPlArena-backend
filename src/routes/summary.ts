@@ -39,6 +39,17 @@ summaryRouter.get("/", authenticate, async (req: AuthRequest, res, next) => {
       /* FPL down must not break the screen */
     }
 
+    // The next deadline, so every client can run a countdown off the boot call.
+    // It used to come only from /api/analysis/plan, which meant the web clock
+    // read zero for anyone who had not opened Analysis.
+    let deadline: string | null = null;
+    try {
+      const next_ = await fplService.getNextGameweek();
+      deadline = next_ ? next_.deadline : null;
+    } catch (e) {
+      /* same: a missing deadline hides the clock, it does not break the screen */
+    }
+
     // This gameweek's points, from stored scores (live) rather than FPL history.
     if (currentGameweek) {
       const score = await prisma.gwScore.findFirst({
@@ -397,6 +408,7 @@ summaryRouter.get("/", authenticate, async (req: AuthRequest, res, next) => {
       avatarId: user.avatarId,
       linked: !!user.fplTeamId,
       currentGameweek,
+      deadline,
       gameweekPoints,
       hits,
       gameweekHigh,
