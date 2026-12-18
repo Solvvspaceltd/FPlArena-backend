@@ -216,7 +216,10 @@ export async function packDifferentials(userId: string) {
   /* ── the headline ─────────────────────────────────────────────────── */
 
   const pick = catchUp[0] || null;
-  let headline: { player: string; message: string; leapfrog: number } | null = null;
+  // The club travels with the player. A screen that names him wants to show
+  // his shirt beside the name, and it cannot look a club up from a surname.
+  let headline:
+    { player: string; team: string; message: string; leapfrog: number } | null = null;
   if (pick) {
     // He is forecast `xp` and the managers ahead who do not own him gain
     // nothing from it, so the gap closes by roughly that much.
@@ -227,6 +230,7 @@ export async function packDifferentials(userId: string) {
     const leapfrog = gaps.filter((g) => g <= pick.xp).length;
     headline = {
       player: pick.name,
+      team: pick.team,
       leapfrog,
       message:
         `${pick.name} is owned by ${pick.ownedAbove} of the ${nAbove} managers above you. ` +
